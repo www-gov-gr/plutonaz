@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<title>Η εφαρμογή μου</title>
+
+<!-- viewport-fit=cover: γεμίζει όλη την οθόνη, και γύρω από το notch -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+
+<!-- Λειτουργία "εφαρμογής" (χωρίς μπάρα browser) όταν προστεθεί στην αρχική οθόνη -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Η εφαρμογή μου">
+<meta name="theme-color" content="#111418">
+
+<!-- ΕΙΚΟΝΙΔΙΟ ΕΦΑΡΜΟΓΗΣ (180x180 PNG). Άλλαξε τη διαδρομή στο δικό σου αρχείο -->
+<link rel="apple-touch-icon" href="images/icon-180.png">
+<link rel="icon" href="images/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+
+<style>
+  :root {
+    --overlay: rgba(10, 12, 16, 0.35);   /* σκούρο φίλτρο πάνω στο background για να διαβάζονται τα πλαίσια */
+    --card-bg: rgba(255, 255, 255, 0.14);
+    --card-border: rgba(255, 255, 255, 0.28);
+    --text: #ffffff;
+    --strip-h: 60px;                      /* ύψος της λωρίδας (χωρίς το notch) */
+    --strip-bg: #111418;                  /* χρώμα της λωρίδας */
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #111418;
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    /* Σαν εφαρμογή: χωρίς επιλογή κειμένου και χωρίς "τράβηγμα" της σελίδας */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    overscroll-behavior: none;
+    touch-action: pan-y;   /* μόνο κάθετο σκρολάρισμα: καθόλου ζουμ */
+  }
+
+  /* ΣΤΑΘΕΡΟ BACKGROUND — δεν κουνιέται ποτέ όταν σκρολάρεις */
+  #background {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background-color: #111418;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  #background::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--overlay);
+  }
+
+  /* Η περιοχή που σκρολάρει πάνω από το background */
+  #scroller {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding:
+      calc(env(safe-area-inset-top, 0px) + var(--strip-h) + 16px)
+      calc(env(safe-area-inset-right, 0px) + 16px)
+      calc(env(safe-area-inset-bottom, 0px) + 32px)
+      calc(env(safe-area-inset-left, 0px) + 16px);
+  }
+
+  .content {
+    max-width: 560px;
+    margin: 0 auto;
+  }
+
+  /* Η ΣΤΑΘΕΡΗ ΛΩΡΙΔΑ ΠΑΝΩ-ΠΑΝΩ — τα πλαίσια κρύβονται πίσω της */
+  #strip {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 5;                           /* πάνω από τα πλαίσια */
+    padding-top: env(safe-area-inset-top, 0px);  /* το notch γεμίζει με το stripColor */
+    background-color: var(--strip-bg);    /* αδιαφανής: δεν φαίνεται τίποτα από πίσω */
+  }
+  /* Η φωτογραφία σου: πιάνει όλο το πλάτος, το ύψος προσαρμόζεται μόνο του */
+  #strip img {
+    display: block;
+    width: 100%;
+    height: auto;
+    pointer-events: none;
+  }
+
+  /* ΤΑ ΚΛΙΚΑΡΙΣΤΑ ΠΛΑΙΣΙΑ */
+  .card {
+    display: block;
+    position: relative;
+    margin-bottom: 14px;
+    border-radius: 22px;
+    overflow: hidden;
+    text-decoration: none;
+    color: var(--text);
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    transition: transform .12s ease;
+  }
+  .card:active { transform: scale(0.97); }
+
+  .card-image {
+    width: 100%;
+    height: 150px;
+    object-fit: cover;
+    display: block;
+  }
+  .card-text { padding: 14px 16px 16px; }
+  .card-title { font-size: 19px; font-weight: 650; margin: 0; }
+  .card-subtitle { font-size: 14px; opacity: .85; margin: 4px 0 0; }
+
+  /* Πλαίσιο χωρίς εικόνα: πιο χαμηλό */
+  .card.no-image .card-text { padding: 20px 18px; }
+</style>
+</head>
+<body>
+
+<div id="background"></div>
+
+<div id="strip">
+  <img id="strip-img" alt="" draggable="false">
+</div>
+
+<div id="scroller">
+  <div class="content">
+    <div id="cards"></div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   ΡΥΘΜΙΣΕΙΣ — ΕΔΩ ΑΛΛΑΖΕΙΣ ΤΑ ΠΑΝΤΑ
+   ===================================================================== */
+
+const CONFIG = {
+
+  // Ο τίτλος που φαίνεται πάνω-πάνω στη σελίδα
+  title: "Η εφαρμογή μου",
+
+  // Η φωτογραφία του σταθερού background (βάλε το αρχείο στον φάκελο images)
+  background: "images/background.jpg",
+
+  // Η ΛΩΡΙΔΑ πάνω-πάνω: η φωτογραφία σου, όπως ακριβώς τη φτιάχνεις.
+  // Προτείνεται πλάτος ~1200px. Το ύψος προσαρμόζεται μόνο του.
+  stripImage: "images/strip.jpg",
+
+  // Χρώμα που γεμίζει μόνο την περιοχή του notch/μπάρας ρολογιού του κινητού.
+  // Βάλε το χρώμα που έχει η φωτογραφία σου στο πάνω μέρος, για να ενωθούν ομαλά.
+  stripColor: "#111418",
+
+  // Τα πλαίσια. Πρόσθεσε/σβήσε όσα θες, κάθε ένα ανάμεσα σε { }.
+  //  title:    ο τίτλος του πλαισίου
+  //  subtitle: μικρό κείμενο από κάτω (προαιρετικό)
+  //  image:    φωτογραφία πάνω στο πλαίσιο (προαιρετικό, σβήστο αν δεν θες)
+  //  url:      πού πηγαίνει όταν το πατάς (άλλη σελίδα σου ή εξωτερικό link)
+  cards: [
+    {
+      title: "Πλαίσιο 1",
+      subtitle: "Μια μικρή περιγραφή",
+      image: "images/card1.jpg",
+      url: "page1.html"
+    },
+    {
+      title: "Πλαίσιο 2",
+      subtitle: "Μια μικρή περιγραφή",
+      image: "images/card2.jpg",
+      url: "page2.html"
+    },
+    {
+      title: "Πλαίσιο 3",
+      subtitle: "Μια μικρή περιγραφή",
+      image: "images/card3.jpg",
+      url: "page3.html"
+    },
+    {
+      title: "Πλαίσιο 4",
+      subtitle: "Χωρίς φωτογραφία",
+      url: "https://example.com"
+    }
+  ]
+};
+
+/* =====================================================================
+   ΑΠΟ ΕΔΩ ΚΑΙ ΚΑΤΩ ΔΕΝ ΧΡΕΙΑΖΕΤΑΙ ΝΑ ΑΛΛΑΞΕΙΣ ΤΙΠΟΤΑ
+   ===================================================================== */
+
+document.title = CONFIG.title;
+
+const strip = document.getElementById("strip");
+const stripImg = document.getElementById("strip-img");
+const scroller = document.getElementById("scroller");
+
+if (CONFIG.stripColor) strip.style.backgroundColor = CONFIG.stripColor;
+if (CONFIG.stripImage) stripImg.src = CONFIG.stripImage;
+else stripImg.style.display = "none";
+
+// Τα πλαίσια ξεκινούν ακριβώς κάτω από τη λωρίδα, όσο ύψος κι αν έχει η φωτογραφία
+function syncStrip() {
+  scroller.style.paddingTop = (strip.offsetHeight + 16) + "px";
+}
+stripImg.addEventListener("load", syncStrip);
+window.addEventListener("resize", syncStrip);
+window.addEventListener("orientationchange", syncStrip);
+syncStrip();
+
+if (CONFIG.background) {
+  document.getElementById("background").style.backgroundImage =
+    'url("' + CONFIG.background + '")';
+}
+
+const container = document.getElementById("cards");
+
+CONFIG.cards.forEach(function (c) {
+  const a = document.createElement("a");
+  a.className = "card" + (c.image ? "" : " no-image");
+  a.href = c.url || "#";
+
+  if (c.image) {
+    const img = document.createElement("img");
+    img.className = "card-image";
+    img.src = c.image;
+    img.alt = "";
+    img.draggable = false;
+    a.appendChild(img);
+  }
+
+  const text = document.createElement("div");
+  text.className = "card-text";
+
+  const t = document.createElement("p");
+  t.className = "card-title";
+  t.textContent = c.title || "";
+  text.appendChild(t);
+
+  if (c.subtitle) {
+    const s = document.createElement("p");
+    s.className = "card-subtitle";
+    s.textContent = c.subtitle;
+    text.appendChild(s);
+  }
+
+  a.appendChild(text);
+  container.appendChild(a);
+});
+
+/* Χωρίς ζουμ (το iPhone αγνοεί το user-scalable, γι' αυτό χρειάζεται κι αυτό) */
+["gesturestart", "gesturechange", "gestureend"].forEach(function (name) {
+  document.addEventListener(name, function (e) { e.preventDefault(); });
+});
+let lastTouchEnd = 0;
+document.addEventListener("touchend", function (e) {
+  const now = Date.now();
+  if (now - lastTouchEnd < 300) e.preventDefault();   // διπλό πάτημα
+  lastTouchEnd = now;
+}, { passive: false });
+
+/* Offline λειτουργία */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+
+/* Σε λειτουργία εφαρμογής, κρατάει τα links μέσα στην εφαρμογή (iOS) */
+if (window.navigator.standalone) {
+  document.addEventListener("click", function (e) {
+    const link = e.target.closest("a");
+    if (link && link.href && link.hostname === location.hostname) {
+      e.preventDefault();
+      location.href = link.href;
+    }
+  });
+}
+</script>
+</body>
+</html>
